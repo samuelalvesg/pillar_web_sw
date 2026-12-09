@@ -108,6 +108,14 @@ dart run pillar_web_sw:generate <build/web> [--config web_sw.yaml] [--release-id
 
 Exit codes: `0` ok, `1` the manifest does not match the disk, `2` bad usage (arguments, directory or configuration).
 
+## Troubleshooting: offline never works
+
+Symptom: everything works online, but offline the browser shows its own error page and the worker never controls the page. The install is atomic, so a single rejected file rejects the whole release.
+
+1. Read the reason. With an older worker still active, post `app-sw-status` and read `lastInstallError`; with none active, read `[app-sw] install failed` in the console (DevTools > Application > Service Workers). The message names the file, the hash received and expected, and the sizes: `flutter.js: hash 1a2b3c4d differs from 5e6f7a8b (got 5321 bytes, expected 3840)`.
+2. Compare sizes: `curl -s -H 'Accept-Encoding: identity' https://YOUR-SITE/main.dart.js | wc -c` against `wc -c build/web/main.dart.js`. A difference means an edge (Cloudflare, a proxy) rewrites that file. HTML and text are checked by status only; for code and binaries the only fix is to stop the rewrite (minify, Rocket Loader, bot-protection injection) for those paths.
+3. Make sure the deployed generator is a version that has the status-only check for HTML and text (`"check": "status"` in `--print-table`).
+
 ## Tests
 
 ```bash

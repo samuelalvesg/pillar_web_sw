@@ -69,7 +69,7 @@ const scenarios = {
       const w = fresh();
       w.server.overrides.set('/index.html', async () => respond('<html>cf</html>'));
       w.server.overrides.set(url, async () => respond('tampered'));
-      await rejects(w.install(), /hash .* differs/);
+      await rejects(w.install(), /hash [0-9a-f]+ differs from [0-9a-f]+ \(got 8 bytes, expected \d+\)/);
     }
   },
   async 'noHashCheck from the config relaxes the check for that entry only'() {
