@@ -10,6 +10,8 @@ library;
 import 'dart:io';
 
 import 'package:pillar_web_sw/pillar_web_sw.dart';
+import 'package:pillar_web_sw/src/build_scanner.dart'
+    show bodyOffset, shortHash;
 import 'package:test/test.dart';
 
 import 'support.dart';
@@ -68,6 +70,30 @@ void main() {
             .map((e) => e.urlHashed),
         everyElement(isFalse),
       );
+    });
+
+    test('HTML entries carry the hash of the part before <body', () {
+      const head = '<!DOCTYPE html><html><head></head>\n';
+      final dir = fixture({
+        'index.html': '$head<BODY class="x">a</body></html>',
+        'legal/terms.html': '<html><head></head><body>t</body></html>',
+        'nobody.html': '<html>x</html>',
+        'flutter.js': '<body>',
+      });
+      final byUrl = {for (final e in scanBuild(dir)) e.url: e};
+      expect(byUrl['index.html']!.headSize, head.length);
+      expect(byUrl['index.html']!.headHash, shortHash(head.codeUnits));
+      expect(byUrl['legal/terms.html']!.headHash, hasLength(8));
+      expect(byUrl['nobody.html']!.headHash, isNull);
+      expect(byUrl['flutter.js']!.headHash, isNull);
+      expect(byUrl['flutter.js']!.toJson().containsKey('headHash'), isFalse);
+    });
+
+    test('bodyOffset ignores case and lookalikes', () {
+      expect(bodyOffset('ab<body>'.codeUnits), 2);
+      expect(bodyOffset('<BoDy'.codeUnits), 0);
+      expect(bodyOffset('<bod'.codeUnits), isNull);
+      expect(bodyOffset('<div><b>x</b>'.codeUnits), isNull);
     });
 
     test('urlHashed follows the SDK rule', () {

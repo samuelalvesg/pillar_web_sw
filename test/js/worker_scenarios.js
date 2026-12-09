@@ -28,6 +28,23 @@ const rejects = async (p, re) => {
   assert.fail('expected rejection');
 };
 
+// Serves [url] as the build file plus the markup Cloudflare injects: a
+// bot-trap link right after <body> and a challenge script before </body>.
+function edgeModified(w, url, type = 'text/html; charset=utf-8') {
+  const file = fs.readFileSync(path.join(buildDir, url.slice(1)), 'utf8');
+  const trap = '<a href="/cdn-cgi/content?id=abc123.def-1733700000-1.1.1.1-xyz" ' +
+    'style="display: none !important; visibility: hidden !important;" rel="nofollow noopener"></a>';
+  const challenge = '<script>(function(){function c(){var b=a.contentDocument||a.contentWindow.document;' +
+    'window.__CF$cv$params={r:\'9abc\',t:\'MTc\'};}})();</script>';
+  const html = file
+    .replace(/(<body[^>]*>)/i, '$1' + trap)
+    .replace('</body>', challenge + '</body>');
+  assert.ok(html.length > file.length + 200);
+  w.server.overrides.set(url, async () => respond(html, {
+    headers: { 'content-type': type, 'content-encoding': 'br' },
+  }));
+}
+
 const scenarios = {
   async 'install caches the core with cache reload, skipping config.js'() {
     const w = fresh();
@@ -53,6 +70,53 @@ const scenarios = {
     w.server.overrides.set('/flutter.js', async () => respond('tampered'));
     await rejects(w.install(), /flutter\.js: hash .* differs/);
     assert.ok(!(await w.caches.has(CORE())));
+  },
+  async 'install accepts HTML an edge network modified and stores it sanitised'() {
+    const w = fresh();
+    const pages = ['/index.html', '/legal/terms.html'];
+    for (const url of pages) edgeModified(w, url);
+    await w.install();
+    await w.activate();
+    w.server.offline = true;
+    for (const url of ['/', '/eventos/42', '/legal/terms.html']) {
+      const r = await w.doFetch(url, { mode: url.endsWith('.html') ? 'no-cors' : 'navigate' });
+      assert.ok(!r.error, url);
+      assert.ok(!/cdn-cgi|__CF\$cv\$params/.test(r.text), 'sanitised ' + url);
+      assert.match(r.text, /<head><title>/, 'head kept ' + url);
+    }
+    const index = await w.doFetch('/', { mode: 'navigate' });
+    assert.match(index.text, /flutter_bootstrap\.js/, 'real body kept');
+    assert.ok(index.response.headers.get('content-type').includes('html'));
+    assert.strictEqual(index.response.headers.get('content-encoding'), null);
+  },
+  async 'install stores unmodified HTML byte for byte'() {
+    const w = await installed();
+    const html = fs.readFileSync(path.join(buildDir, 'legal/terms.html'), 'utf8');
+    const hit = await (await w.caches.open(CORE())).match(ORIGIN + '/legal/terms.html');
+    assert.strictEqual(await hit.text(), html);
+  },
+  async 'install still rejects a non-HTML file that differs, naming url, hashes and sizes'() {
+    const w = fresh();
+    const real = fs.readFileSync(path.join(buildDir, 'main.dart.js'), 'utf8');
+    w.server.overrides.set('/main.dart.js', async () => respond(real + '<a href="/cdn-cgi/content?id=1"></a>'));
+    await rejects(w.install(), /main\.dart\.js: hash [0-9a-f]{8} differs from [0-9a-f]{8} \(got \d+ bytes, expected \d+\)/);
+    assert.ok(!(await w.caches.has(CORE())));
+  },
+  async 'install rejects HTML whose head changed, with the reason in the status'() {
+    const caches = new MockCaches();
+    const w = boot(nextRelease('newrel03'), { buildDir, caches });
+    w.server.overrides.set('/index.html', async () => respond(
+      '<html><head><title>Other site</title></head><body>x</body></html>',
+      { headers: { 'content-type': 'text/html' } }));
+    await rejects(w.install(), /index\.html: hash .* differs from .*html head .* differs from/);
+    const reader = boot(nextRelease('newrel03'), { buildDir, caches });
+    const [reply] = await reader.message({ type: 'app-sw-status' });
+    assert.match(reply.lastInstallError, /index\.html: hash/);
+  },
+  async 'install rejects a modified HTML served with another content type'() {
+    const w = fresh();
+    edgeModified(w, '/index.html', 'application/json');
+    await rejects(w.install(), /index\.html: .*not a same-origin html response/);
   },
   async 'a failed install is reported by status from another instance'() {
     const caches = new MockCaches();

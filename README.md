@@ -57,6 +57,17 @@ Registro no `index.html`, depois do `flutter_bootstrap.js` ou antes dele, tanto 
 
 Registra no evento `load`, escopo da pasta do script, `updateViaCache: 'none'`; nunca lança. A única superfície é o evento `app-sw-update-available` na `window` (`detail.registration`), disparado quando há release nova esperando atrás de uma aberta. Texto e lugar do aviso são do app; para aplicar: `registration.waiting.postMessage({type: 'app-sw-skip-waiting'})` e recarregar em `controllerchange`.
 
+## Diagnóstico: offline nunca funciona atrás de uma borda que reescreve HTML
+
+Sintoma: online tudo certo, mas offline aparece a página de erro do navegador e o worker nunca controla a página. Causa típica: Cloudflare (ou outra borda) injeta marcação no HTML em trânsito (um link oculto `cdn-cgi/content` depois de `<body>` e um `<script>` com `__CF$cv$params` antes de `</body>`, diferentes a cada requisição), o hash do arquivo inteiro nunca bate e a instalação atômica é rejeitada.
+
+Defesa do worker: nas entradas `.html`/`.htm` o gerador grava `headHash`/`headSize` (documento até o primeiro `<body`). Se o hash inteiro falha, o worker aceita a resposta 200, same-origin, `text/html` cujo trecho até `<body` bate, e guarda a cópia sem o link e o script da borda. Arquivos que não são HTML seguem com hash estrito; se a borda também reescreve JS ou CSS (minificação, Rocket Loader), a instalação continua falhando e o único conserto é desligar essa reescrita para esses caminhos.
+
+Como conferir:
+
+1. Tamanho servido contra o gerado: `curl -s -H 'Accept-Encoding: identity' https://SEU-SITE/index.html | wc -c` e `wc -c build/web/index.html`. Diferença de mais de alguns bytes indica reescrita na borda; repita e compare: se muda a cada chamada, é injeção por requisição.
+2. Estado do worker: no console da página, `const c = new MessageChannel(); c.port1.onmessage = (e) => console.log(e.data); (await navigator.serviceWorker.getRegistration()).active?.postMessage({type: 'app-sw-status'}, [c.port2])`. Sem worker ativo, a instalação falhou e o worker rejeitado é descartado: leia o erro no console do worker (DevTools > Application > Service Workers, `[app-sw] install failed`). Com um worker antigo ainda ativo, o status devolve o erro da última instalação rejeitada em `lastInstallError`. A mensagem nomeia o arquivo, o hash recebido e o esperado e os tamanhos (`flutter.js: hash 1a2b3c4d differs from 5e6f7a8b (got 5321 bytes, expected 3840)`).
+
 ## Testes
 
 `dart test` roda tudo. Os testes do comportamento do worker (`test/worker_js_test.dart`) usam o Node do PATH com mocks de `caches`/`fetch`/`self` (`test/js/`); sem Node eles são pulados com a mensagem "JS NÃO EXECUTADO" e ficam só os testes Dart sobre o texto gerado.

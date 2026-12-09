@@ -26,7 +26,7 @@ Directory fixture(Map<String, String> files) {
 
 /// Files of a typical Flutter web build (no content hash).
 Map<String, String> baseBuild() => {
-  'index.html': '<html></html>',
+  'index.html': '<html><head></head><body></body></html>',
   'flutter.js': 'flutter',
   'flutter_bootstrap.js': 'boot',
   'main.dart.js': 'main',

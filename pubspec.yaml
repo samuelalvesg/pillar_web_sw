@@ -1,6 +1,6 @@
 name: pillar_web_sw
 description: "Generates a release-scoped service worker and its registration script for the Flutter web builds of the pillar ecosystem apps."
-version: 0.0.1
+version: 0.1.0-alpha.3
 homepage: https://github.com/samuelalvesg/pillar_web_sw
 
 environment:

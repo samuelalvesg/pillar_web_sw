@@ -15,6 +15,8 @@ class ManifestEntry {
     required this.hash,
     required this.size,
     required this.urlHashed,
+    this.headHash,
+    this.headSize,
   });
 
   final String url;
@@ -24,10 +26,18 @@ class ManifestEntry {
   /// True when the file name carries the hash (`name.<8 hex>.ext`).
   final bool urlHashed;
 
+  /// HTML only: hash and byte length of the document up to its first
+  /// `<body`. Lets the worker accept a copy an edge network modified inside
+  /// the body (see the worker template). Null for every other file.
+  final String? headHash;
+  final int? headSize;
+
   Map<String, Object> toJson() => {
     'url': url,
     'hash': hash,
     'size': size,
     'urlHashed': urlHashed,
+    if (headHash != null) 'headHash': headHash!,
+    if (headSize != null) 'headSize': headSize!,
   };
 }

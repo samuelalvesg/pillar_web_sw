@@ -21,8 +21,8 @@ function withType(response, type) {
   return response;
 }
 
-function respond(body, { status = 200, type = 'basic' } = {}) {
-  return withType(new Response(body, { status }), type);
+function respond(body, { status = 200, type = 'basic', headers } = {}) {
+  return withType(new Response(body, { status, headers }), type);
 }
 
 const keyOf = (k) => (typeof k === 'string' ? k : k.url);
@@ -103,7 +103,7 @@ function boot(code, { buildDir, caches = new MockCaches(), active = null }) {
   const timers = [];
   const context = vm.createContext({
     self, caches, URL, Request, Response, Headers, console: { error() {}, warn() {} },
-    crypto: globalThis.crypto,
+    crypto: globalThis.crypto, TextDecoder, TextEncoder,
     fetch: (i, n) => server.fetch(i, n),
     setTimeout: (fn) => { timers.push(fn); return timers.length; },
   });

@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.0-alpha.3
+
+- Correção: HTML do núcleo que uma rede de borda (Cloudflare e parecidas) modifica em trânsito não rejeita mais a instalação do worker. A tabela passa a trazer `headHash`/`headSize` (hash e tamanho do documento até o primeiro `<body`) nas entradas `.html`/`.htm`; se o hash do arquivo inteiro não bate, o worker aceita a resposta quando é 200, same-origin, `text/html` e o trecho até `<body` bate, e guarda a cópia sem o link `cdn-cgi/content` e sem o script `__CF$cv$params`. Qualquer outro arquivo continua com a conferência estrita. A tabela muda (campos novos), mas o `release_id` só muda por causa do novo modelo do worker.
+- `lastInstallError` agora traz a URL, o hash recebido e o esperado, e os tamanhos recebido e esperado; no caso do HTML, também o motivo da recusa.
+- README: diagnóstico de "offline nunca funciona atrás de uma borda que reescreve HTML".
+
 ## Não lançado
 
 - `canvaskit/**` passa a entrar na tabela quando existe no disco (build com `--no-web-resources-cdn`), sem hash no nome (`urlHashed: false`); a classificação por `web_sw.yaml` decide núcleo, sob demanda ou ignorado. `*.symbols` e `*.map` continuam fora.

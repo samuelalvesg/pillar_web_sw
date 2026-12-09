@@ -8,7 +8,9 @@
 ///   `dart run`, `dart pub global` and compiled executables alike. The JS
 ///   must never contain a triple single quote.
 /// Edge Cases: the worker returns only Response objects coming from the
-///   network or from a cache, never its own, to keep COOP/COEP headers.
+///   network or from a cache, never its own, to keep COOP/COEP headers. The
+///   one exception is an HTML core entry an edge network modified, stored
+///   sanitised with the original headers.
 library;
 
 /// Placeholder replaced by the generator with the table JSON.
@@ -128,11 +130,72 @@ async function precacheEntry(cache, entry) {
     throw new Error(entry.url + ': status ' + response.status);
   }
   const copy = response.clone();
-  const hash = await shortHash(await response.arrayBuffer());
-  if (hash !== entry.hash) {
-    throw new Error(entry.url + ': hash ' + hash + ' differs from ' + entry.hash);
+  const buffer = await response.arrayBuffer();
+  const hash = await shortHash(buffer);
+  if (hash === entry.hash) {
+    await cache.put(href, copy);
+    return;
   }
-  await cache.put(href, copy);
+  const mismatch =
+    entry.url + ': hash ' + hash + ' differs from ' + entry.hash +
+    ' (got ' + buffer.byteLength + ' bytes, expected ' + entry.size + ')';
+  // Edge networks (Cloudflare and similar) inject markup into HTML in
+  // transit, different on every request, so a whole-file hash can never
+  // match and one such file would reject the whole install. Only the
+  // document before <body> is stable; injections land inside the body. Every
+  // other file type keeps the strict hash.
+  if (!entry.headHash) throw new Error(mismatch);
+  await cache.put(href, await acceptEdgeModifiedHtml(entry, response, buffer, mismatch));
+}
+
+// Returns the sanitised copy to store, or throws with the reason. Sanitised
+// because the injected challenge script and trap link are per-request edge
+// state, useless and misleading when replayed offline.
+async function acceptEdgeModifiedHtml(entry, response, buffer, mismatch) {
+  const type = response.headers.get('content-type') || '';
+  if (response.type !== 'basic' || !/html/i.test(type)) {
+    throw new Error(mismatch + '; not a same-origin html response (' + type + ')');
+  }
+  const bytes = new Uint8Array(buffer);
+  const head = bodyOffset(bytes);
+  const headHash = head === null ? null : await shortHash(bytes.slice(0, head));
+  if (headHash !== entry.headHash) {
+    throw new Error(
+      mismatch + '; html head ' + headHash + ' (' + head + ' bytes) differs from ' +
+      entry.headHash + ' (' + entry.headSize + ' bytes)',
+    );
+  }
+  const clean = sanitizeEdgeHtml(new TextDecoder().decode(bytes));
+  const headers = new Headers(response.headers);
+  // The body is already decoded and has a new length.
+  headers.delete('content-encoding');
+  headers.delete('content-length');
+  return new Response(new TextEncoder().encode(clean), {
+    status: response.status,
+    statusText: response.statusText,
+    headers,
+  });
+}
+
+// Index of the first '<body' (ASCII, case-insensitive), or null.
+function bodyOffset(bytes) {
+  const tail = [0x62, 0x6f, 0x64, 0x79];
+  for (let i = 0; i + 5 <= bytes.length; i++) {
+    if (bytes[i] !== 0x3c) continue;
+    if (tail.every((c, j) => (bytes[i + 1 + j] | 0x20) === c)) return i;
+  }
+  return null;
+}
+
+// Removes the Cloudflare bot-trap link and challenge script. Only these two
+// shapes are known; anything else injected is stored as received.
+function sanitizeEdgeHtml(html) {
+  return html
+    .replace(/<a\b[^>]*cdn-cgi\/content[^>]*>[\s\S]*?<\/a>/gi, '')
+    .replace(
+      /<script\b[^>]*>(?:(?!<\/script>)[\s\S])*__CF\$cv\$params(?:(?!<\/script>)[\s\S])*<\/script>/gi,
+      '',
+    );
 }
 
 async function shortHash(buffer) {

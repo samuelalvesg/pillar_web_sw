@@ -7,6 +7,7 @@
 ///   and the two files this package generates. canvaskit/** is scanned when
 ///   present (build with --no-web-resources-cdn); those files are not
 ///   content-hashed, so they get urlHashed false and the hash comes from disk.
+///   HTML entries also carry a hash of the part before `<body` (headHash).
 /// Edge Cases: symlinks are not followed; the walk order is irrelevant
 ///   because the result is sorted by url.
 library;
@@ -46,6 +47,23 @@ bool isExcluded(String url) {
 String shortHash(List<int> bytes) =>
     sha256.convert(bytes).toString().substring(0, 8);
 
+/// Length of [bytes] before the first `<body` (ASCII, case-insensitive), or
+/// null when the document has none.
+int? bodyOffset(List<int> bytes) {
+  const tail = [0x62, 0x6f, 0x64, 0x79]; // "body"
+  for (var i = 0; i + 5 <= bytes.length; i++) {
+    if (bytes[i] != 0x3c) continue;
+    var matches = true;
+    for (var j = 0; j < 4 && matches; j++) {
+      matches = (bytes[i + 1 + j] | 0x20) == tail[j];
+    }
+    if (matches) return i;
+  }
+  return null;
+}
+
+bool isHtml(String url) => url.endsWith('.html') || url.endsWith('.htm');
+
 /// Scans [buildDir]; the result is sorted by url.
 List<ManifestEntry> scanBuild(Directory buildDir) {
   final entries = <ManifestEntry>[];
@@ -56,12 +74,15 @@ List<ManifestEntry> scanBuild(Directory buildDir) {
     );
     if (isExcluded(url)) continue;
     final bytes = file.readAsBytesSync();
+    final head = isHtml(url) ? bodyOffset(bytes) : null;
     entries.add(
       ManifestEntry(
         url: url,
         hash: shortHash(bytes),
         size: bytes.length,
         urlHashed: isUrlHashed(url),
+        headHash: head == null ? null : shortHash(bytes.sublist(0, head)),
+        headSize: head,
       ),
     );
   }

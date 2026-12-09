@@ -28,7 +28,11 @@ String? _nodeVersion() {
 }
 
 const _files = {
-  'index.html': '<html>index</html>',
+  'index.html':
+      '<!DOCTYPE html><html><head><title>App</title></head>\n'
+      '<body><script src="flutter_bootstrap.js"></script></body></html>\n',
+  'legal/terms.html':
+      '<html><head><title>Termos</title></head><body>Termos</body></html>',
   'flutter.js': 'flutter loader',
   'flutter_bootstrap.js': 'bootstrap',
   'main.dart.js': 'main',
