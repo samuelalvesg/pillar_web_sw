@@ -134,9 +134,13 @@ async function precacheEntry(cache, entry) {
     return;
   }
   const copy = response.clone();
-  const hash = await shortHash(await response.arrayBuffer());
+  const bytes = await response.arrayBuffer();
+  const hash = await shortHash(bytes);
   if (hash !== entry.hash) {
-    throw new Error(entry.url + ': hash ' + hash + ' differs from ' + entry.hash);
+    throw new Error(
+      entry.url + ': hash ' + hash + ' differs from ' + entry.hash +
+        ' (got ' + bytes.byteLength + ' bytes, expected ' + entry.size + ')',
+    );
   }
   await cache.put(href, copy);
 }
